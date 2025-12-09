@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>FashionStore Prototype</title>
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background-color: #f9f9f9;
+    color: #333;
+    margin: 0;
+    padding: 0;
+}
+header {
+    background-color: #ff4081;
+    color: #fff;
+    padding: 15px;
+    text-align: center;
+    font-size: 24px;
+    font-weight: bold;
+}
+.container {
+    width: 90%;
+    max-width: 1000px;
+    margin: 20px auto;
+    background-color: #fff;
+    padding: 20px;
+    border-radius: 8px;
+}
+h2 { color: #ff4081; }
+input, select, button, textarea {
+    padding: 8px;
+    margin: 5px 0;
+    font-size: 16px;
+}
+button { background-color: #ff4081; color: #fff; border: none; cursor: pointer; }
+button:hover { opacity: 0.9; }
+img { max-width: 150px; margin: 5px; }
+.product { border:1px solid #ccc; padding:10px; margin:10px; display:inline-block; vertical-align: top; width: 220px; background:#fff; }
+#currencySelector { margin-bottom: 15px; }
+.navbar { margin-bottom: 15px; }
+.navbar button { margin-right: 10px; }
+.orders-table, .orders-table th, .orders-table td { border: 1px solid #ccc; border-collapse: collapse; padding: 8px; }
+.orders-table th { background-color: #ff4081; color: #fff; }
+</style>
+</head>
+<body>
+
+<header>FashionStore</header>
+
+<div class="container">
+
+<!-- LOGIN / REGISTER PAGE -->
+<div id="loginPage">
+    <h2>Login / Register</h2>
+    <form id="authForm">
+        <label>Email or Phone:</label><br>
+        <input type="text" id="email" required><br>
+        <label>Password:</label><br>
+        <input type="password" id="password" required><br>
+        <label>Role:</label><br>
+        <select id="role">
+            <option value="user">User</option>
+            <option value="admin">Admin</option>
+        </select><br>
+        <button type="submit">Login / Register</button>
+    </form>
+</div>
+
+<!-- MAIN PAGES -->
+<div id="mainPages" style="display:none;">
+
+<div class="navbar">
+    <button onclick="showPage('products')">Products</button>
+    <button onclick="showPage('cart')">Cart (<span id="cartCount">0</span>)</button>
+    <button onclick="showPage('orders')">My Orders</button>
+    <button onclick="logout()">Logout</button>
+    <select id="currencySelector" onchange="updateCurrency()">
+        <option value="USD">USD</option>
+        <option value="UGX">UGX</option>
+        <option value="EUR">EUR</option>
+    </select>
+</div>
+
+<!-- PRODUCTS PAGE -->
+<div id="productsPage" style="display:none;">
+    <h2>Products</h2>
+    <div id="filters">
+        Category: <select id="filterCategory"><option value="">All</option></select>
+        Size: <select id="filterSize"><option value="">All</option><option>S</option><option>M</option><option>L</option><option>XL</option></select>
+        Color: <input type="text" id="filterColor" placeholder="Red, Blue...">
+        Price: <input type="number" id="filterMin" placeholder="Min"> - <input type="number" id="filterMax" placeholder="Max">
+        <button onclick="applyFilters()">Filter</button>
+    </div>
+    <div id="productsContainer"></div>
+</div>
+
+<!-- CART PAGE -->
+<div id="cartPage" style="display:none;">
+    <h2>Shopping Cart</h2>
+    <div id="cartContainer"></div>
+    <button onclick="checkout()">Checkout</button>
+</div>
+
+<!-- ORDERS PAGE -->
+<div id="ordersPage" style="display:none;">
+    <h2>My Orders</h2>
+    <table class="orders-table" id="ordersTable">
+        <tr><th>Order ID</th><th>Total</th><th>Status</th><th>Items</th></tr>
+    </table>
+</div>
+
+</div>
+</div>
+
+<script>
+// --- PRODUCTS ARRAY ---
+let products = [
+    {
+        id: 1,
+        name: "Red Dress",
+        description: "Elegant red dress",
+        price: 50,
+        images: ["images/red dress.jpg"],
+        category: "Women",
+        size: "M",
+        color: "Red",
+        material: "Cotton"
+    },
+    {
+        id: 2,
+        name: "African Wear",
+        description: "Stylish African wear",
+        price: 70,
+        images: ["images/african wear.png"],
+        category: "African",
+        size: "L",
+        color: "Multi",
+        material: "Kitenge"
+    }
+];
+
+let orders = [];
+let cart = {};
+let currentUser = null;
+let currency = "USD";
+let rates = {USD:1, UGX:3800, EUR:0.93};
+
+// --- AUTHENTICATION ---
+document.getElementById("authForm").onsubmit = function(e){
+    e.preventDefault();
+    const email = document.getElementById("email").value;
+    const password = document.getElementById("password").value;
+    const role = document.getElementById("role").value;
+    currentUser = {email, role};
+    document.getElementById("loginPage").style.display="none";
+    document.getElementById("mainPages").style.display="block";
+    showPage('products');
+    populateCategories();
+};
+
+// --- NAVIGATION ---
+function showPage(page){
+    if(!currentUser && page!=='products'){ alert("Login first!"); return; }
+    document.getElementById("productsPage").style.display=(page=="products"?"block":"none");
+    document.getElementById("cartPage").style.display=(page=="cart"?"block":"none");
+    document.getElementById("ordersPage").style.display=(page=="orders"?"block":"none");
+    renderCart();
+    renderOrders();
+}
+
+function logout(){
+    currentUser = null;
+    cart = {};
+    document.getElementById("mainPages").style.display="none";
+    document.getElementById("loginPage").style.display="block";
+}
+
+// --- PRODUCTS DISPLAY ---
+function populateCategories(){
+    const sel = document.getElementById("filterCategory");
+    const cats = [...new Set(products.map(p=>p.category))];
+    cats.forEach(c=>{ sel.innerHTML += `<option value="${c}">${c}</option>`; });
+    renderProducts();
+}
+
+function renderProducts(filtered=products){
+    const container = document.getElementById("productsContainer");
+    container.innerHTML = "";
+    filtered.forEach(p=>{
+        const imagesHTML = p.images.map(img=>`<img src="${img}" width="150">`).join('');
+        container.innerHTML += `<div class="product">
+            <h3>${p.name}</h3>
+            ${imagesHTML}
+            <p>${p.description}</p>
+            <p>Price: ${(p.price*rates[currency]).toFixed(2)} ${currency}</p>
+            <p>Size: ${p.size}, Color: ${p.color}, Material: ${p.material}</p>
+            <input type="number" min="1" value="1" id="qty_${p.id}">
+            <button onclick="addToCart(${p.id})">Add to Cart</button>
+        </div>`;
+    });
+}
+
+function applyFilters(){
+    let fCat = document.getElementById("filterCategory").value;
+    let fSize = document.getElementById("filterSize").value;
+    let fColor = document.getElementById("filterColor").value.toLowerCase();
+    let fMin = parseFloat(document.getElementById("filterMin").value)||0;
+    let fMax = parseFloat(document.getElementById("filterMax").value)||Infinity;
+
+    let filtered = products.filter(p=>{
+        return (fCat=="" || p.category==fCat) &&
+               (fSize=="" || p.size==fSize) &&
+               (fColor=="" || p.color.toLowerCase().includes(fColor)) &&
+               (p.price>=fMin && p.price<=fMax);
+    });
+    renderProducts(filtered);
+}
+
+// --- CART ---
+function addToCart(id){
+    const qty = parseInt(document.getElementById("qty_"+id).value);
+    cart[id] = (cart[id]||0) + qty;
+    renderCart();
+}
+
+function renderCart(){
+    const container = document.getElementById("cartContainer");
+    container.innerHTML = "";
+    let total = 0;
+    for(let id in cart){
+        const p = products.find(x=>x.id==id);
+        const subtotal = p.price*cart[id]*rates[currency];
+        total += subtotal;
+        container.innerHTML += `<div>${p.name} x ${cart[id]} = ${subtotal.toFixed(2)} ${currency} 
+        <button onclick="removeFromCart(${id})">Remove</button></div>`;
+    }
+    if(Object.keys(cart).length>0)
+        container.innerHTML += `<p><strong>Total: ${total.toFixed(2)} ${currency}</strong></p>`;
+    document.getElementById("cartCount").innerText = Object.keys(cart).length;
+}
+
+function removeFromCart(id){
+    delete cart[id];
+    renderCart();
+}
+
+// --- ORDERS ---
+function renderOrders(){
+    if(currentUser.role!="user") return; // only user sees their orders
+    const table = document.getElementById("ordersTable");
+    table.innerHTML = `<tr><th>Order ID</th><th>Total</th><th>Status</th><th>Items</th></tr>`;
+    orders.forEach((o,i)=>{
+        const items = o.items.map(it=>it.name+" x"+it.qty).join(", ");
+        table.innerHTML += `<tr><td>${i+1}</td><td>${(o.total*rates[currency]).toFixed(2)} ${currency}</td>
+        <td>${o.status}</td><td>${items}</td></tr>`;
+    });
+}
+
+// --- CURRENCY ---
+function updateCurrency(){
+    currency = document.getElementById("currencySelector").value;
+    renderProducts();
+    renderCart();
+    renderOrders();
+}
+
+// --- CHECKOUT ---
+function checkout(){
+    if(Object.keys(cart).length===0){ alert("Cart is empty!"); return; }
+    const orderItems = Object.keys(cart).map(id=>{
+        const p = products.find(x=>x.id==id);
+        return {id:p.id, name:p.name, qty:cart[id], price:p.price};
+    });
+    const total = orderItems.reduce((sum,it)=>sum+it.price*it.qty,0);
+    orders.push({items:orderItems, total, status:"Pending"});
+    cart={};
+    alert("Checkout successful! Your order has been placed.");
+    renderCart();
+    renderOrders();
+    showPage('orders');
+}
+</script>
+
+</body>
+</html>
